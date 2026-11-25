@@ -2,7 +2,7 @@ ai:
   # All providers are optional; a provider is skipped entirely when its API key
   # is blank. Keys can also come from env vars: CEREBRAS_API_KEY, GROQ_API_KEY,
   # OPENROUTER_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY, ZAI_API_KEY,
-  # CLOUDFLARE_API_KEY, CLOUDFLARE_ACCOUNT_ID, OLLAMA_API_KEY, ARLI_API_KEY / ARLIAI_API_KEY.
+  # CLOUDFLARE_API_KEY, CLOUDFLARE_ACCOUNT_ID, OLLAMA_API_KEY.
   #
   # Free-tier registration links:
   #   Cerebras:   https://cloud.cerebras.ai            (payment method now required)
@@ -15,7 +15,6 @@ ai:
   #               Account ID is shown on the Cloudflare dashboard home)
   #   Ollama:     https://ollama.com/settings/keys     (free plan, no card)
   #   SambaNova:  https://cloud.sambanova.ai/apis      (free tier 20 req/day, no card)
-  #   ArliAI:     https://arliai.com/                  (used for reaction selection, separate timeout)
   #
   # Models are configured in code (GenerativeAiConfig). YAML only stores secret tokens.
   cerebrasApiKey: ""
@@ -28,4 +27,3 @@ ai:
   cloudflareAccountId: ""
   ollamaApiKey: ""
   sambaNovaApiKey: ""
-  arliApiKey: ""

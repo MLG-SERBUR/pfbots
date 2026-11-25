@@ -14,9 +14,6 @@ import com.robomwm.ai.pfbots.bot.BotRegistry;
 import com.robomwm.ai.pfbots.bot.BotSlashCommands;
 import com.robomwm.ai.pfbots.bot.DiscordTokens;
 import com.robomwm.ai.pfbots.bot.DumcordTokens;
-import com.robomwm.ai.pfbots.markov.ArliAiCoordinator;
-import com.robomwm.ai.pfbots.markov.ArliAiReactionResponder;
-import com.robomwm.ai.pfbots.markov.ArliAiSecondChanceResponder;
 import com.robomwm.ai.pfbots.markov.GenerativeAiConfig;
 import com.robomwm.ai.pfbots.markov.GenerativeAiResponder;
 import com.robomwm.ai.pfbots.markov.MarkovConfig;
@@ -104,9 +101,6 @@ public class BotMain {
         markovConfig.load();
         MarkovManager markovManager = new MarkovManager(markovConfig);
 
-        // Shared backend: one coordinator serializes ArliAI use across bots.
-        ArliAiCoordinator coordinator = new ArliAiCoordinator();
-
         // Retry startup so a transient outage (e.g. DNS not reachable yet right
         // after boot) doesn't take the bot down for good. Network errors surface
         // here as runtime exceptions (JDA wraps UnknownHostException in
@@ -130,19 +124,20 @@ public class BotMain {
             // Vision models only, for on-demand NEED_VISION calls in MarkovListener.
             RoundRobinGenerativeAiResponder visionResponder =
                     RoundRobinGenerativeAiResponder.visionResponder(aiConfig);
-            // Reactions use ArliAI with recent channel history and candidate data.
+            // Debounced reactions and second-chance replies use the configured provider chain.
+            // Image-specific Paseo replies can also choose one existing reaction in that turn.
             GenerativeAiResponder reactionResponder =
-                    new ArliAiReactionResponder(aiConfig, coordinator, profile.reactionPrompt());
-            System.out.println("[" + profile.displayName() + "] Reactions via ArliAI.");
-            ArliAiSecondChanceResponder secondChanceResponder =
-                    new ArliAiSecondChanceResponder(aiConfig, coordinator, profile.secondChancePrompt());
+                    new RoundRobinGenerativeAiResponder(aiConfig, profile.reactionPrompt());
+            System.out.println("[" + profile.displayName() + "] Reactions via configured AI providers.");
+            GenerativeAiResponder secondChanceResponder =
+                    new RoundRobinGenerativeAiResponder(aiConfig, profile.secondChancePrompt());
             System.out.println("[" + profile.displayName() + "] Loaded system prompt (" + profile.systemPrompt().length() + " chars).");
 
             BootResult boot = null;
             boolean markovAvailable = false;
             for (int attempt = 1; attempt <= maxAttempts; attempt++) {
                 try {
-                    boot = startBot(profile, token, true, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, coordinator, visionResponder);
+                    boot = startBot(profile, token, true, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, visionResponder);
                     break;
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
@@ -162,7 +157,7 @@ public class BotMain {
                 // pointless, so this second attempt is not retried on failure.
                 // A failed bot is skipped so the others still come online.
                 try {
-                    boot = startBot(profile, token, false, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, coordinator, visionResponder);
+                    boot = startBot(profile, token, false, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, visionResponder);
                 } catch (LoginException | RuntimeException e) {
                     System.err.println("[" + profile.displayName() + "] Startup without MESSAGE_CONTENT failed, skipping: " + e);
                     continue;
@@ -206,8 +201,7 @@ public class BotMain {
                                         GenerativeAiResponder generativeAiResponder,
                                         GenerativeAiResponder paseoResponder,
                                         GenerativeAiResponder reactionResponder,
-                                        ArliAiSecondChanceResponder secondChanceResponder,
-                                        ArliAiCoordinator coordinator,
+                                        GenerativeAiResponder secondChanceResponder,
                                         RoundRobinGenerativeAiResponder visionResponder)
             throws LoginException, InterruptedException {
         boolean isParaoka = isParaoka(profile);
@@ -228,7 +222,7 @@ public class BotMain {
         MarkovListener markovListener = null;
 
         if (enableMessageContent) {
-            markovListener = new MarkovListener(markovManager, markovConfig, null, generativeAiResponder, reactionResponder, secondChanceResponder, coordinator,
+            markovListener = new MarkovListener(markovManager, markovConfig, null, generativeAiResponder, reactionResponder, secondChanceResponder,
                     profile.botTag(), profile.reactionPrompt(), profile.key(), visionResponder, paseoResponder);
         }
 

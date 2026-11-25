@@ -14,7 +14,6 @@ public record GenerativeAiConfig(
         String cloudflareAccountId,
         String ollamaApiKey,
         String sambaNovaApiKey,
-        String arliApiKey,
         List<String> cerebrasModels,
         List<String> groqModels,
         List<String> openrouterModels,
@@ -23,8 +22,7 @@ public record GenerativeAiConfig(
         List<String> zaiModels,
         List<String> cloudflareModels,
         List<String> ollamaModels,
-        List<String> sambaNovaModels,
-        List<String> arliModels
+        List<String> sambaNovaModels
 ) {
     public static final List<String> CEREBRAS_MODELS = List.of();
     public static final List<String> GROQ_MODELS = List.of(
@@ -71,10 +69,6 @@ public record GenerativeAiConfig(
             "gpt-oss-120b",
             "Meta-Llama-3.3-70B-Instruct"
     );
-    public static final List<String> ARLI_MODELS = List.of(
-            "Qwen3.5-27B-Derestricted"
-    );
-
     /**
      * Model ids (exact strings from the lists above) that accept image input.
      * Checked against provider docs Oct 2026; a false entry is survivable
@@ -90,7 +84,7 @@ public record GenerativeAiConfig(
      * DeepSeek-V3.1, Meta-Llama-3.3-70B, glm-*-flash (text only; the
      * vision GLMs are the -v variants, not in this config), codestral
      * (code), open-mistral-nemo (text only), openrouter/free (routing
-     * is unknown, so vision is not deterministic), Arli Qwen3.5 (text).
+     * is unknown, so vision is not deterministic).
      */
     public static final Set<String> VISION_MODELS = Set.of(
             "gemini-3.8-flash",
@@ -123,12 +117,11 @@ public record GenerativeAiConfig(
             String cloudflareApiKey,
             String cloudflareAccountId,
             String ollamaApiKey,
-            String sambaNovaApiKey,
-            String arliApiKey) {
+            String sambaNovaApiKey) {
         this(cerebrasApiKey, groqApiKey, openrouterApiKey, geminiApiKey, mistralApiKey,
-                zaiApiKey, cloudflareApiKey, cloudflareAccountId, ollamaApiKey, sambaNovaApiKey, arliApiKey,
+                zaiApiKey, cloudflareApiKey, cloudflareAccountId, ollamaApiKey, sambaNovaApiKey,
                 CEREBRAS_MODELS, GROQ_MODELS, OPENROUTER_MODELS, GEMINI_MODELS, MISTRAL_MODELS,
-                ZAI_MODELS, CLOUDFLARE_MODELS, OLLAMA_MODELS, SAMBANOVA_MODELS, ARLI_MODELS);
+                ZAI_MODELS, CLOUDFLARE_MODELS, OLLAMA_MODELS, SAMBANOVA_MODELS);
     }
 
     public static GenerativeAiConfig defaults() {
@@ -142,11 +135,6 @@ public record GenerativeAiConfig(
                 System.getenv("CLOUDFLARE_API_KEY"),
                 System.getenv("CLOUDFLARE_ACCOUNT_ID"),
                 System.getenv("OLLAMA_API_KEY"),
-                System.getenv("SAMBANOVA_API_KEY"),
-                firstNonBlank(System.getenv("ARLI_API_KEY"), System.getenv("ARLIAI_API_KEY")));
-    }
-
-    private static String firstNonBlank(String first, String second) {
-        return first != null && !first.isBlank() ? first : second;
+                System.getenv("SAMBANOVA_API_KEY"));
     }
 }

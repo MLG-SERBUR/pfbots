@@ -83,8 +83,7 @@ public record BotConfig(String token, GenerativeAiConfig generativeAiConfig) {
                 readString(aiData, "ai.cloudflareApiKey", defaults.cloudflareApiKey()),
                 readString(aiData, "ai.cloudflareAccountId", defaults.cloudflareAccountId()),
                 readString(aiData, "ai.ollamaApiKey", defaults.ollamaApiKey()),
-                readString(aiData, "ai.sambaNovaApiKey", defaults.sambaNovaApiKey()),
-                readString(aiData, "ai.arliApiKey", defaults.arliApiKey()));
+                readString(aiData, "ai.sambaNovaApiKey", defaults.sambaNovaApiKey()));
     }
 
     @SuppressWarnings("unchecked")

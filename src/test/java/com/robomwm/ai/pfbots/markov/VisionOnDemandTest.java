@@ -39,7 +39,7 @@ class VisionOnDemandTest {
         assertFalse(GenerativeAiConfig.supportsVision("codestral-latest"));
         assertFalse(GenerativeAiConfig.supportsVision("open-mistral-nemo"));
         assertFalse(GenerativeAiConfig.supportsVision("openrouter/free"));
-        assertFalse(GenerativeAiConfig.supportsVision("Qwen3.5-27B-Derestricted"));
+        assertFalse(GenerativeAiConfig.supportsVision("gpt-oss-120b"));
         assertFalse(GenerativeAiConfig.supportsVision(null));
     }
 
@@ -91,6 +91,8 @@ class VisionOnDemandTest {
         assertTrue(MarkovListener.shouldUsePaseo(false, true, false, "look", List.of()));
         assertTrue(MarkovListener.shouldUsePaseo(false, false, true, "look", List.of()));
         assertTrue(MarkovListener.shouldUsePaseo(false, false, false, "what is in this picture?", List.of()));
+        assertTrue(MarkovListener.shouldUsePaseo(false, false, false, "why did you react to that message?", List.of()));
+        assertTrue(MarkovListener.shouldUsePaseo(false, false, false, "what was your reaction to my joke?", List.of()));
         assertTrue(MarkovListener.shouldUsePaseo(false, false, false, "hello", List.of("<user> [image id=123 file=pic.png]")));
         assertFalse(MarkovListener.shouldUsePaseo(false, false, false, "hello", List.of()));
         assertFalse(MarkovListener.shouldUsePaseo(true, true, true, "what is in this image?", List.of()));

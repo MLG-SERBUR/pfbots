@@ -260,11 +260,11 @@ class RoundRobinGenerativeAiResponderTest {
     }
 
     @Test
-    void buildsProvidersInMatrixOrderExcludingArliAi() {
+    void buildsProvidersInConfiguredFallbackOrder() {
         GenerativeAiConfig config = new GenerativeAiConfig(
                 "ck", "gk", "ok",
                 "gemini-key", "mistral-key", "zai-key",
-                "cf-key", "cf-account", "ollama-key", "sn-key", "arli-key",
+                "cf-key", "cf-account", "ollama-key", "sn-key",
                 List.of("cerebras-model"),
                 List.of("groq-model"),
                 List.of("z-ai/glm-4.5-air:free"),
@@ -273,19 +273,16 @@ class RoundRobinGenerativeAiResponderTest {
                 List.of("zai-model"),
                 List.of("@cf/openai/gpt-oss-120b"),
                 List.of("beam"),
-                List.of("gpt-oss-120b"),
-                List.of("Qwen3.5-27B-Derestricted"));
+                List.of("gpt-oss-120b"));
 
         List<RoundRobinGenerativeAiResponder.Provider> providers = RoundRobinGenerativeAiResponder.buildProviders(config);
 
         // Ollama Cloud is first; remaining providers retain their configured fallback order.
-        // ArliAI excluded from main responder
         List<String> actualOrder = providers.stream().map(RoundRobinGenerativeAiResponder.Provider::displayName).toList();
         assertEquals(List.of("Ollama", "Groq", "Cerebras", "Gemini", "Mistral", "Cloudflare", "ZAI", "SambaNova", "OpenRouter"), actualOrder);
         assertEquals("beam", providers.get(0).model());
         assertEquals(800000, RoundRobinGenerativeAiResponder.knownInputLimitForProvider(providers.get(0)));
         assertEquals(800000, RoundRobinGenerativeAiResponder.gatherBudgetForProviders(providers));
-        assertFalse(actualOrder.contains("ArliAI"));
     }
 
     @Test
@@ -293,15 +290,14 @@ class RoundRobinGenerativeAiResponderTest {
         GenerativeAiConfig config = new GenerativeAiConfig(
                 null, null, null,
                 "gemini-key", "mistral-key", "zai-key",
-                "cf-key", "cf-account", "ollama-key", "sn-key", null,
+                "cf-key", "cf-account", "ollama-key", "sn-key",
                 List.of(), List.of(), List.of(),
                 List.of("gemini-model"),
                 List.of("mistral-model"),
                 List.of("zai-model"),
                 List.of("@cf/openai/gpt-oss-120b"),
                 List.of("gpt-oss:120b"),
-                List.of("gpt-oss-120b"),
-                List.of());
+                List.of("gpt-oss-120b"));
 
         List<RoundRobinGenerativeAiResponder.Provider> providers = RoundRobinGenerativeAiResponder.buildProviders(config);
 
@@ -322,9 +318,9 @@ class RoundRobinGenerativeAiResponderTest {
         GenerativeAiConfig config = new GenerativeAiConfig(
                 null, null, null,
                 null, "", null,
-                null, "account-without-key", null, "", null,
+                null, "account-without-key", null, "",
                 List.of(), List.of(), List.of(),
-                List.of("gemini-model"), List.of("m"), List.of("z"), List.of("c"), List.of("o"), List.of("s"), List.of());
+                List.of("gemini-model"), List.of("m"), List.of("z"), List.of("c"), List.of("o"), List.of("s"));
 
         assertTrue(RoundRobinGenerativeAiResponder.buildProviders(config).isEmpty());
     }
@@ -335,9 +331,9 @@ class RoundRobinGenerativeAiResponderTest {
                 null, null, null,
                 null, null, null,
                 "cf-key", null,
-                null, null, null,
+                null, null,
                 List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of("@cf/openai/gpt-oss-120b"), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of("@cf/openai/gpt-oss-120b"), List.of(), List.of());
 
         assertTrue(RoundRobinGenerativeAiResponder.buildProviders(config).isEmpty());
     }
@@ -370,30 +366,14 @@ class RoundRobinGenerativeAiResponderTest {
         assertEquals("ok from fallback", reply);
     }
 
-    @Test
-    void arliAiExcludedFromMainProviderOrder() {
-        GenerativeAiConfig config = new GenerativeAiConfig(
-                "ck", "gk", "ok",
-                "gemini-key", "mistral-key", "zai-key",
-                "cf-key", "cf-account", "ollama-key", "sn-key", "arli-test-key",
-                List.of("cm"), List.of("gm"), List.of("z-ai/glm-4.5-air:free"),
-                List.of("gem"), List.of("mist"), List.of("z"), List.of("@cf/m"), List.of("oll"), List.of("sn"), List.of("arli-model"));
-
-        List<RoundRobinGenerativeAiResponder.Provider> providers = RoundRobinGenerativeAiResponder.buildProviders(config);
-        assertFalse(providers.stream().anyMatch(p -> "ArliAI".equals(p.displayName())));
-        // Reaction responder should have it
-        List<ArliAiReactionResponder.Provider> arliProviders = ArliAiReactionResponder.buildProviders(config);
-        assertTrue(arliProviders.stream().anyMatch(p -> "ArliAI".equals(p.displayName())));
-    }
-
     private static GenerativeAiConfig config(String cerebrasKey, String groqKey, String openrouterKey,
                                               List<String> cerebrasModels, List<String> groqModels,
                                               List<String> openrouterModels) {
         return new GenerativeAiConfig(
                 cerebrasKey, groqKey, openrouterKey,
-                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null,
                 cerebrasModels, groqModels, openrouterModels,
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
 
@@ -536,7 +516,7 @@ class RoundRobinGenerativeAiResponderTest {
         // defaults() reads API keys from env (empty here), and buildProviders
         // skips keyless providers, so pass dummy keys to get a full chain.
         GenerativeAiConfig config = new GenerativeAiConfig(
-                "ck", "gk", "ok", "gemk", "mk", "zk", "cfk", "cfid", "ollk", "snk", "ark");
+                "ck", "gk", "ok", "gemk", "mk", "zk", "cfk", "cfid", "ollk", "snk");
         List<RoundRobinGenerativeAiResponder.Provider> vision = RoundRobinGenerativeAiResponder.visionProviders(config);
 
         assertFalse(vision.isEmpty());

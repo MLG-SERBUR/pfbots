@@ -15,8 +15,6 @@ class TokenCalibrationManagerTest {
         assertEquals(TokenCalibrationManager.FAMILY_QWEN,
                 TokenCalibrationManager.familyForModel("qwen/qwen3.8-27b"));
         assertEquals(TokenCalibrationManager.FAMILY_QWEN,
-                TokenCalibrationManager.familyForModel("Qwen3.5-27B-Derestricted"));
-        assertEquals(TokenCalibrationManager.FAMILY_QWEN,
                 TokenCalibrationManager.familyForModel("qwen-3-235b-a22b-instruct-2507"));
     }
 
@@ -96,11 +94,6 @@ class TokenCalibrationManagerTest {
                 List.of(groqGptFirst, groqQwenFirst)));
         assertEquals(7000, RoundRobinGenerativeAiResponder.gatherBudgetForProviders(
                 List.of(groqQwenFirst, groqGptFirst)));
-
-        var arli = new ArliAiSecondChanceResponder.Provider(
-                "ArliAI", "https://arliai.example/chat", "ak", "Qwen3.5-27B-Derestricted", java.util.Map.of(), false);
-        assertEquals(ArliAiSecondChanceResponder.ARLIAI_INPUT_LIMIT,
-                ArliAiSecondChanceResponder.gatherBudgetForProviders(List.of(arli)));
 
         assertEquals(RoundRobinGenerativeAiResponder.MAX_GATHER_BUDGET,
                 RoundRobinGenerativeAiResponder.gatherBudgetForProviders(List.of()));

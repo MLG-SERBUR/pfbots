@@ -362,8 +362,7 @@ public class RoundRobinGenerativeAiResponder implements GenerativeAiResponder {
             // No reasoning to format: reasoning_effort="none" disables thinking entirely
             // (Groq docs: qwen3 models support none/default), so reasoning_format is omitted.
             payload.put("reasoning_effort", reasoningEffort);
-            // ArliAI/vLLM style: Groq docs confirm reasoning_effort="none" disables for qwen3 (qwen/qwen3.6-27b supports none/default),
-            // but underlying vLLM template also respects chat_template_kwargs.enable_thinking=false (see Qwen3, Featherless, vLLM docs).
+            // The Qwen chat template also respects chat_template_kwargs.enable_thinking=false.
             // Add it when we intend to disable reasoning to ensure true non-thinking mode and avoid hidden reasoning time.
             if ("none".equals(reasoningEffort)) {
                 payload.put("chat_template_kwargs", DataObject.empty().put("enable_thinking", false));
@@ -387,7 +386,7 @@ public class RoundRobinGenerativeAiResponder implements GenerativeAiResponder {
         // try true disable via multiple compatible signals:
         // - reasoning_effort=none (Groq qwen, Gemini OpenAI compat, Mistral, Cerebras, ZAI docs all support none)
         // - reasoning_format=hidden (suppress output even if reasoning still happens)
-        // - chat_template_kwargs.enable_thinking=false (ArliAI/vLLM/Featherless/Qwen3 docs for true non-thinking mode)
+        // - chat_template_kwargs.enable_thinking=false (supported by Qwen chat templates)
         payload.put("reasoning_effort", reasoningEffort);
         payload.put("reasoning_format", "hidden");
         payload.put("chat_template_kwargs", DataObject.empty().put("enable_thinking", false));
@@ -427,9 +426,8 @@ public class RoundRobinGenerativeAiResponder implements GenerativeAiResponder {
 
     static List<Provider> buildProviders(GenerativeAiConfig config) {
         List<Provider> providers = new ArrayList<>();
-        // Ollama Cloud is first; remaining provider order mirrors matrix-robobot, excluding ArliAI.
-        // Matrix order: GROQ, ARLIAI, OLLAMA_PROXY, FREELLM, CEREBRAS, GEMINI, MISTRAL, CLOUDFLARE, OLLAMA_CLOUD, ZAI, SAMBANOVA, OPENROUTER
-        // pfbots mapping (ArliAI excluded, OllamaProxy/FreeLLM not present):
+        // Ollama Cloud is first; remaining provider order follows the available backends.
+        // pfbots mapping (OllamaProxy/FreeLLM are not present):
         // OLLAMA_CLOUD -> Ollama, GROQ -> Groq, CEREBRAS -> Cerebras, GEMINI -> Gemini, MISTRAL -> Mistral,
         // CLOUDFLARE -> Cloudflare, ZAI -> ZAI, SAMBANOVA -> SambaNova, OPENROUTER -> OpenRouter (last, free models only)
         if (hasText(config.ollamaApiKey())) {
@@ -563,7 +561,6 @@ public class RoundRobinGenerativeAiResponder implements GenerativeAiResponder {
                 }
             }
         }
-        // Note: ArliAI intentionally excluded from main response flow; see ArliAiReactionResponder for reaction use.
         return providers;
     }
 

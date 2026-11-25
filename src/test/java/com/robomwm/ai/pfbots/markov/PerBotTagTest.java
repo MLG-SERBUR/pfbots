@@ -22,10 +22,9 @@ class PerBotTagTest {
         assertEquals("main prompt", main.getSystemPrompt());
         assertEquals("para prompt", para.getSystemPrompt());
 
-        ArliAiCoordinator coordinator = new ArliAiCoordinator();
-        var sc = new ArliAiSecondChanceResponder(config, coordinator, "para follow-up");
+        var sc = new RoundRobinGenerativeAiResponder(config, "para follow-up");
         assertEquals("para follow-up", sc.getSystemPrompt());
-        var reaction = new ArliAiReactionResponder(config, coordinator, "para reactions");
+        var reaction = new RoundRobinGenerativeAiResponder(config, "para reactions");
         assertEquals("para reactions", reaction.getSystemPrompt());
     }
 

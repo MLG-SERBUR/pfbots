@@ -47,7 +47,6 @@ public class MarkovListener extends ListenerAdapter {
     private final GenerativeAiResponder visionResponder;
     private final GenerativeAiResponder paseoResponder;
     private final HttpClient imageClient;
-    private final ArliAiCoordinator coordinator;
     private final String botTag;
     private final String botDisplayName;
     private final String botKey;
@@ -179,11 +178,13 @@ public class MarkovListener extends ListenerAdapter {
     static final int PASEO_RECENT_MESSAGE_WINDOW = 10;
     private static final Pattern IMAGE_QUESTION_PATTERN =
             Pattern.compile("\\b(image|photo|picture|pic|screenshot|meme)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PASEO_REACTION_QUESTION_PATTERN = Pattern.compile(
+            "(?is)\\b(?:why|what|how|who|which|when|where|did|do|does|can|could|would|should|is|are|was|were|explain|describe|tell me about)\\b.{0,100}\\b(?:reactions?|react(?:ed|s|ing)?|emojis?)\\b"
+                    + "|\\b(?:reactions?|react(?:ed|s|ing)?|emojis?)\\b.{0,100}\\b(?:why|what|how|who|which|when|where|explain|describe)\\b");
     private static final int RESPONSE_DAMPENING_FREE_MESSAGES = 2;
     private static final double RESPONSE_DAMPENING_STEP = 0.1;
     private static final double MIN_RESPONSE_CHANCE = 0.0;
     public static final long GENERATIVE_AI_TOKEN_BUDGET = 8000;
-    private static final long GENERATIVE_AI_TIMEOUT_SECONDS = 45;
 
     /**
      * Initial history-gather budget for a responder chain: the known input
@@ -193,11 +194,8 @@ public class MarkovListener extends ListenerAdapter {
      */
     public static long gatherBudgetFor(GenerativeAiResponder responder) {
         if (responder instanceof RoundRobinGenerativeAiResponder rr) return rr.gatherBudget();
-        if (responder instanceof ArliAiSecondChanceResponder sc) return sc.gatherBudget();
-        if (responder instanceof ArliAiReactionResponder ar) return ar.gatherBudget();
         return GENERATIVE_AI_TOKEN_BUDGET;
     }
-    private static final long REACTION_AI_TIMEOUT_SECONDS = 600;
     private static final long REACTION_DEBOUNCE_MIN_SECONDS = 120;
     private static final long REACTION_DEBOUNCE_MAX_SECONDS = 300;
     private static final long REACTION_RATE_LIMIT_DELAY_MS = 1500;
@@ -210,41 +208,41 @@ public class MarkovListener extends ListenerAdapter {
             """;
 
     public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda) {
-        this(manager, config, jda, new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder(), null);
+        this(manager, config, jda, new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder());
     }
 
     public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder) {
-        this(manager, config, jda, generativeAiResponder, new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder(), null);
+        this(manager, config, jda, generativeAiResponder, new PlaceholderGenerativeAiResponder(), new PlaceholderGenerativeAiResponder());
     }
 
     public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, new PlaceholderGenerativeAiResponder(), null);
+        this(manager, config, jda, generativeAiResponder, reactionResponder, new PlaceholderGenerativeAiResponder());
     }
 
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, ArliAiCoordinator coordinator) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, coordinator,
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder) {
+        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder,
                 BotRegistry.MasterOEBot.botTag(), BotRegistry.MasterOEBot.reactionPrompt());
     }
 
-    /** Per-bot variant: own log tag and reaction prompt, shared backend. */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, ArliAiCoordinator coordinator, String botTag, String reactionPrompt) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, coordinator,
+    /** Per-bot variant: own log tag and reaction prompt. */
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt) {
+        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder,
                 botTag, reactionPrompt, BotRegistry.MasterOEBot.key());
     }
 
     /** Per-bot variant with explicit identity for per-bot toggles (e.g. paraokabot). */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, ArliAiCoordinator coordinator, String botTag, String reactionPrompt, String botKey) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, coordinator, botTag, reactionPrompt, botKey, new PlaceholderGenerativeAiResponder());
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey) {
+        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, botTag, reactionPrompt, botKey, new PlaceholderGenerativeAiResponder());
     }
 
     /** Full variant with an on-demand vision responder (vision models only). */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, ArliAiCoordinator coordinator, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder) {
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder) {
         this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder,
-                coordinator, botTag, reactionPrompt, botKey, visionResponder, null);
+                botTag, reactionPrompt, botKey, visionResponder, null);
     }
 
     /** Full variant with an on-demand vision responder and optional image-priority Paseo responder. */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, ArliAiCoordinator coordinator, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder, GenerativeAiResponder paseoResponder) {
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder, GenerativeAiResponder paseoResponder) {
         this.manager = manager;
         this.config = config;
         this.jda = jda;
@@ -255,7 +253,6 @@ public class MarkovListener extends ListenerAdapter {
         this.secondChanceResponder = secondChanceResponder;
         this.visionResponder = visionResponder != null ? visionResponder : new PlaceholderGenerativeAiResponder();
         this.imageClient = HttpClient.newHttpClient();
-        this.coordinator = coordinator;
         String normalizedTag = (botTag == null || botTag.isBlank()) ? BotRegistry.MasterOEBot.botTag() : botTag;
         this.botTag = normalizedTag.endsWith(" ") ? normalizedTag : normalizedTag + " ";
         String stripped = this.botTag.trim();
@@ -708,7 +705,8 @@ public class MarkovListener extends ListenerAdapter {
                                   String content, List<String> recentMessages) {
         if (messageFromBot) return false;
         if (hasCurrentImage || repliesToAttachment
-                || (content != null && IMAGE_QUESTION_PATTERN.matcher(content).find())) {
+                || (content != null && (IMAGE_QUESTION_PATTERN.matcher(content).find()
+                || PASEO_REACTION_QUESTION_PATTERN.matcher(content).find()))) {
             return true;
         }
         return recentMessages != null && recentMessages.stream()
@@ -1047,18 +1045,6 @@ public class MarkovListener extends ListenerAdapter {
 
     private void evaluatePendingReactions(long channelId) {
         GenerativeAiResponder responderToUse = reactionResponder != null ? reactionResponder : generativeAiResponder;
-        boolean paseoReaction = responderToUse instanceof PaseoReactionResponder || responderToUse instanceof PaseoDaemonResponder;
-        // If second chance is currently awaiting ArliAI, wait and retry after it completes
-        // Keep pending messages queued (do not drain yet) and retry promptly after second chance.
-        // Paseo does not use ArliAI, so it runs concurrently; its Arli fallback waits itself.
-        if (!paseoReaction && coordinator != null && coordinator.isSecondChanceActive()) {
-            System.out.println("Reaction evaluation for channel " + channelId + " waiting for second chance to complete before calling ArliAI");
-            coordinator.awaitSecondChance().thenRun(() -> {
-                // Retry evaluation after second chance (immediate, not debounced)
-                scheduler.schedule(() -> evaluatePendingReactions(channelId), 100, TimeUnit.MILLISECONDS);
-            });
-            return;
-        }
         List<PendingReactionMessage> pendingMessages = drainPendingReactionMessages(channelId);
         if (pendingMessages.isEmpty()) return;
         // No limit: consider all pending; sort newest-first (higher snowflake = newer)
@@ -1113,14 +1099,9 @@ public class MarkovListener extends ListenerAdapter {
             return;
         }
 
-        // Paseo, like main replies, has no timeout; a deadline expiring
-        // does not cancel the agent. Arli fallback keeps its 600s bound.
-        CompletableFuture<String> timedFuture = paseoReaction
-                ? reactionFuture
-                : reactionFuture.orTimeout((responderToUse instanceof ArliAiReactionResponder) ? ArliAiReactionResponder.getTimeoutSeconds() : REACTION_AI_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         // Keep copy for retry
         List<PendingReactionMessage> pendingForRetry = new ArrayList<>(pendingMessages);
-        timedFuture.whenComplete((reply, error) -> {
+        reactionFuture.whenComplete((reply, error) -> {
                     if (error != null) {
                         logGenerativeAiFailure(channelId, error);
                         Throwable unwrapped = unwrapCompletionException(error);
@@ -1346,31 +1327,20 @@ public class MarkovListener extends ListenerAdapter {
         if (rand.nextDouble() >= 0.1) {
             return;
         }
-        // Try ArliAI second chance path if available (not placeholder)
+        // Use the configured AI providers for a probabilistic follow-up when available.
         boolean hasSecondChance = secondChanceResponder != null && !(secondChanceResponder instanceof PlaceholderGenerativeAiResponder);
         if (hasSecondChance) {
-            // Only start if reaction service isn't currently awaiting ArliAI
-            if (coordinator != null && coordinator.isReactionActive()) {
-                System.out.println("Skipping second chance reply in channel " + channelId + " - reaction service is active (awaiting ArliAI)");
-                return;
-            }
             // Determine system prompt for token budgeting (follow-up prompt for second chance)
             String systemPrompt = null;
-            if (secondChanceResponder instanceof ArliAiSecondChanceResponder sc) {
-                systemPrompt = resolvePrompt(sc.getSystemPrompt(), event.getGuild());
-            } else if (generativeAiResponder instanceof RoundRobinGenerativeAiResponder rr) {
+            if (secondChanceResponder instanceof RoundRobinGenerativeAiResponder rr) {
                 systemPrompt = resolvePrompt(rr.getSystemPrompt(), event.getGuild());
-            } else if (secondChanceResponder instanceof ArliAiReactionResponder ar) {
-                systemPrompt = resolvePrompt(ar.getSystemPrompt(), event.getGuild());
             }
             // Include as part of logs the first AI's response: fetch latest AI log at invocation time
             List<String> recentMessages = manager.getRecentMessagesForAiUntilTokenBudget(channelId, gatherBudgetFor(secondChanceResponder), systemPrompt);
             String latest = recentMessages.isEmpty() ? "none" : recentMessages.get(recentMessages.size() - 1);
-            System.out.println("Second chance ArliAI request for channel " + channelId + " with " + recentMessages.size() + " messages, latest at invocation: " + latest.substring(0, Math.min(500, latest.length())).replace("\n", " "));
+            System.out.println("Second chance AI request for channel " + channelId + " with " + recentMessages.size() + " messages, latest at invocation: " + latest.substring(0, Math.min(500, latest.length())).replace("\n", " "));
             GenerativeAiRequest request = new GenerativeAiRequest(recentMessages, systemPrompt);
-            int timeoutSeconds = (secondChanceResponder instanceof ArliAiSecondChanceResponder) ? ArliAiSecondChanceResponder.getTimeoutSeconds() : (int) GENERATIVE_AI_TIMEOUT_SECONDS;
-            // For second chance we use 600s timeout; start typing for that duration
-            List<ScheduledFuture<?>> typingTasks = startTyping(event, timeoutSeconds);
+            List<ScheduledFuture<?>> typingTasks = startTypingIndefinite(event);
             CompletableFuture<String> future;
             try {
                 future = secondChanceResponder.generateReply(request);
@@ -1385,20 +1355,15 @@ public class MarkovListener extends ListenerAdapter {
                 System.err.println("Second chance responder returned null future for channel " + channelId);
                 return;
             }
-            future.orTimeout(timeoutSeconds, TimeUnit.SECONDS).whenComplete((reply, error) -> {
+            future.whenComplete((reply, error) -> {
                 stopTyping(typingTasks);
                 if (error != null) {
                     Throwable unwrapped = unwrapCompletionException(error);
-                    // If skipped due to reaction active, already logged
-                    if (unwrapped.getMessage() != null && unwrapped.getMessage().contains("Reaction service is currently awaiting")) {
-                        System.out.println("Second chance skipped in channel " + channelId + ": " + unwrapped.getMessage());
-                        return;
-                    }
-                    System.err.println("Second chance ArliAI failed for channel " + channelId + ": " + unwrapped);
+                    System.err.println("Second chance AI failed for channel " + channelId + ": " + unwrapped);
                     unwrapped.printStackTrace(System.err);
-                    // 10% chance Markov fallback on ArliAI failure
+                    // 10% chance Markov fallback on AI failure
                     if (rand.nextDouble() < 0.1) {
-                        System.out.println("Second chance ArliAI failed, attempting 10% Markov fallback for channel " + channelId);
+                        System.out.println("Second chance AI failed, attempting 10% Markov fallback for channel " + channelId);
                         String fallbackText = generateReplyWithSeed(channelId, content, 0.5);
                         String fallbackReply = escapeMassMentions(resolveGuildEmoji(event.getGuild(), sanitizeOutput(fallbackText)));
                         if (!fallbackReply.isEmpty()) {
@@ -1419,7 +1384,7 @@ public class MarkovListener extends ListenerAdapter {
                 }
                 String safeReply = escapeMassMentions(resolveGuildEmoji(event.getGuild(), sanitizeOutput(MarkovManager.stripBotPrefix(reply))));
                 if (safeReply.trim().isEmpty()) {
-                    System.err.println("Second chance ArliAI returned empty reply for channel " + channelId);
+                    System.err.println("Second chance AI returned empty reply for channel " + channelId);
                     return;
                 }
                 int delaySeconds = calculateDelay(safeReply);
