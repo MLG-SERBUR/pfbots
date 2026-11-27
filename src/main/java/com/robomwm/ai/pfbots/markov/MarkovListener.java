@@ -776,8 +776,12 @@ public class MarkovListener extends ListenerAdapter {
         }
 
         // First pass only: the text model may ask for an image via NEED_VISION.
+        List<String> promptMessages = buildReplyPromptMessages(
+                recentMessages,
+                referencedMessage == null ? null : MarkovUtils.getDisplayNameContent(referencedMessage),
+                content);
         String firstPassPrompt = systemPrompt == null ? VISION_INSTRUCTION : systemPrompt + "\n" + VISION_INSTRUCTION;
-        GenerativeAiRequest request = new GenerativeAiRequest(recentMessages, firstPassPrompt);
+        GenerativeAiRequest request = new GenerativeAiRequest(promptMessages, firstPassPrompt);
 
         CompletableFuture<String> replyFuture;
         try {
