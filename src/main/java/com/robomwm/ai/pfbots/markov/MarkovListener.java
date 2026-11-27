@@ -563,6 +563,18 @@ public class MarkovListener extends ListenerAdapter {
         sendGenerativeAiReplyWithFallback(event, channelId, content, referencedMessage);
     }
 
+    static List<String> buildReplyPromptMessages(List<String> recentMessages, String replyingTo,
+                                                 String triggeringMessage) {
+        List<String> promptMessages = new ArrayList<>(recentMessages.size() + 3);
+        promptMessages.add("Recent channel history (oldest first):");
+        promptMessages.addAll(recentMessages);
+        if (replyingTo != null && !replyingTo.isBlank()) {
+            promptMessages.add("Replying to: " + replyingTo);
+        }
+        promptMessages.add("Triggering message: " + triggeringMessage);
+        return promptMessages;
+    }
+
     private void sendImmediateSeededMarkovReply(MessageReceivedEvent event, long channelId, String content) {
         sendMarkovReply(event, channelId, content, false, false);
     }

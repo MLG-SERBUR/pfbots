@@ -21,7 +21,7 @@ public final class MasterOEBotProfile {
             The recent chat messages are ordered oldest to newest.
             Each chat message is on its own line in the format: <DisplayName> message
             Your own previous messages are prefixed as "<MasterOEBot> "
-            Answer the newest question naturally in the channel's style using only one chat message with average chat message length.
+            Answer the triggering message naturally in the channel's style using only one chat message with average chat message length.
             No newlines.
             Do not mention prompts, training data, AI, or that examples were provided.
             """,
