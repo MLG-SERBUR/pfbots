@@ -33,7 +33,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,7 +43,6 @@ public class MarkovListener extends ListenerAdapter {
     private final GenerativeAiResponder generativeAiResponder;
     private final GenerativeAiResponder reactionResponder;
     private final GenerativeAiResponder secondChanceResponder;
-    private final GenerativeAiResponder visionResponder;
     private final GenerativeAiResponder paseoResponder;
     private final HttpClient imageClient;
     private final String botTag;
@@ -59,43 +57,12 @@ public class MarkovListener extends ListenerAdapter {
     private final Map<Long, ScheduledFuture<?>> pendingReactionDebounceByChannel = new HashMap<>();
     private final Map<Long, Long> firstInvocationTimeByChannel = new ConcurrentHashMap<>();
     private final Set<Long> channelsNeedingScrub = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    /** Attachment id -> metadata. Metadata only; bytes are downloaded on demand, never on arrival. */
-    private final Map<String, PendingImage> pendingImagesById = new ConcurrentHashMap<>();
-    // On-demand vision: text model asks for an image only when it needs detail.
-    // Marker format the text model must output alone, nothing else, when it needs an image:
-    //   NEED_VISION: <attachment id>: <specific question about the image>
-    // The question defaults to "Describe this image in detail" when omitted.
-    // One vision round per reply max; the second text pass must not emit the marker again.
-    static final Pattern VISION_NEED_PATTERN = Pattern.compile("(?s)^\\s*NEED_VISION:\\s*(\\d+)(?::\\s*(.*))?\\s*$");
-    static final String VISION_INSTRUCTION = """
-            If the newest question needs detail from an attached image that is not in the text, reply with ONLY this line and nothing else: NEED_VISION: <image id>: <specific question about the image>.
-            Attached images appear in history as [image id=<id> file=<name>].
-            Never guess image content. If no image detail is needed, answer normally and never output NEED_VISION.""";
-    static final String VISION_SYSTEM_PROMPT = "Answer only about the image provided. Describe only what is actually visible, never guess.";
     static final long MAX_IMAGE_BYTES = 10_000_000;
     static final long IMAGE_DOWNLOAD_TIMEOUT_SECONDS = 30;
-    static final Set<String> VISION_MIME_TYPES = Set.of("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif");
-
-    /** Parsed NEED_VISION marker: which image, and what the text model wants to know. */
-    record VisionNeed(String imageId, String question) {
-    }
+    static final Set<String> IMAGE_MIME_TYPES = Set.of("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif");
 
     /** Discord attachment metadata, without bytes. */
     record PendingImage(String id, String fileName, String contentType, long size, String url) {
-    }
-
-    static VisionNeed parseVisionNeed(String reply) {
-        if (reply == null) return null;
-        String trimmed = reply.trim();
-        if (trimmed.startsWith("`") && trimmed.endsWith("`") && trimmed.length() >= 2) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
-        } else if (trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length() >= 2) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
-        }
-        Matcher m = VISION_NEED_PATTERN.matcher(trimmed);
-        if (!m.matches()) return null;
-        String question = m.group(2);
-        return new VisionNeed(m.group(1), (question == null || question.isBlank()) ? "Describe this image in detail" : question.trim());
     }
 
     static String imagePlaceholder(PendingImage image) {
@@ -166,11 +133,6 @@ public class MarkovListener extends ListenerAdapter {
         return out;
     }
 
-    private void rememberImages(List<PendingImage> images) {
-        for (PendingImage image : images) {
-            pendingImagesById.put(image.id(), image);
-        }
-    }
     private final AtomicInteger messageCount = new AtomicInteger(100);
     private static final Pattern MENTION_PATTERN = Pattern.compile("<@!?\\d+>|<@&\\d+>|<#\\d+>");
     private static final Pattern CUSTOM_EMOJI_PATTERN = Pattern.compile("(<a?:([A-Za-z0-9_]{2,32}):(\\d+)>)|(:([A-Za-z0-9_]{2,32}):(\\d+)?)");
@@ -232,17 +194,11 @@ public class MarkovListener extends ListenerAdapter {
 
     /** Per-bot variant with explicit identity for per-bot toggles (e.g. paraokabot). */
     public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, botTag, reactionPrompt, botKey, new PlaceholderGenerativeAiResponder());
+        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder, botTag, reactionPrompt, botKey, null);
     }
 
-    /** Full variant with an on-demand vision responder (vision models only). */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder) {
-        this(manager, config, jda, generativeAiResponder, reactionResponder, secondChanceResponder,
-                botTag, reactionPrompt, botKey, visionResponder, null);
-    }
-
-    /** Full variant with an on-demand vision responder and optional image-priority Paseo responder. */
-    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder visionResponder, GenerativeAiResponder paseoResponder) {
+    /** Full variant with optional image-priority Paseo responder. */
+    public MarkovListener(MarkovManager manager, MarkovConfig config, JDA jda, GenerativeAiResponder generativeAiResponder, GenerativeAiResponder reactionResponder, GenerativeAiResponder secondChanceResponder, String botTag, String reactionPrompt, String botKey, GenerativeAiResponder paseoResponder) {
         this.manager = manager;
         this.config = config;
         this.jda = jda;
@@ -251,7 +207,6 @@ public class MarkovListener extends ListenerAdapter {
         this.paseoResponder = paseoResponder;
         this.reactionResponder = reactionResponder;
         this.secondChanceResponder = secondChanceResponder;
-        this.visionResponder = visionResponder != null ? visionResponder : new PlaceholderGenerativeAiResponder();
         this.imageClient = HttpClient.newHttpClient();
         String normalizedTag = (botTag == null || botTag.isBlank()) ? BotRegistry.MasterOEBot.botTag() : botTag;
         this.botTag = normalizedTag.endsWith(" ") ? normalizedTag : normalizedTag + " ";
@@ -360,13 +315,11 @@ public class MarkovListener extends ListenerAdapter {
         String rawContent = MarkovUtils.getDisplayNameContent(message);
         final String content = rawContent == null ? "" : rawContent;
 
-        // Record image metadata, and cache bytes on arrival: a later Paseo
-        // run can open an older image from its log reference alone, without
-        // a request loop or a live Discord URL. On-demand download is still
-        // used for triggering/referenced images on the Paseo reply itself.
+        // Cache attached images on arrival: a later Paseo run can open an older
+        // image from its log reference alone, without a live Discord URL.
+        // On-demand download is still used for triggering/referenced images on
+        // the Paseo reply itself.
         List<PendingImage> images = imageAttachments(message);
-        rememberImages(images);
-        rememberImages(imageAttachments(message.getReferencedMessage()));
         for (PendingImage image : images) {
             cacheImage(channelId, image);
         }
@@ -448,7 +401,6 @@ public class MarkovListener extends ListenerAdapter {
                 MessageReference ref = message.getMessageReference();
                 if (ref != null && message.getReferencedMessage() == null) {
                     ref.resolve().queue(referenced -> {
-                        rememberImages(imageAttachments(referenced));
                         sendTriggeredReply(event, channelId, content, referenced);
                     }, error -> {
                         sendTriggeredReply(event, channelId, content, null);
@@ -493,7 +445,6 @@ public class MarkovListener extends ListenerAdapter {
                 System.out.println("Async resolve result for channel " + channelId + " content='" + content + "' isSelf=" + isSelf + " syncDirect=" + syncDirect + " asyncAllowed=" + asyncAllowed + " suppressedByOther=" + suppressed + " referencedAuthor=" + (referenced != null ? referenced.getAuthor().getEffectiveName() : "null") + " referencedContent='" + (referenced != null ? MarkovUtils.getDisplayNameContent(referenced) : "null") + "'");
                 if (asyncAllowed && isSelf && !syncDirect && !suppressed) {
                     System.out.println("Triggered async reply in channel " + channelId + " for content='" + content + "'");
-                    rememberImages(imageAttachments(referenced));
                     sendTriggeredReply(event, channelId, content, referenced);
                 } else if (syncDirect) {
                     System.out.println("Ignored async resolve in channel " + channelId + " content='" + content + "' reason=already-handled-sync-direct");
@@ -749,7 +700,6 @@ public class MarkovListener extends ListenerAdapter {
 
         if (referencedMessage != null && !recentMessages.isEmpty()) {
             List<PendingImage> refImages = imageAttachments(referencedMessage);
-            rememberImages(refImages);
 
             String rawReferencedContent = MarkovUtils.getDisplayNameContent(referencedMessage);
             String referencedContent = formatMessageContentWithImages(rawReferencedContent, refImages);
@@ -775,13 +725,11 @@ public class MarkovListener extends ListenerAdapter {
             }
         }
 
-        // First pass only: the text model may ask for an image via NEED_VISION.
         List<String> promptMessages = buildReplyPromptMessages(
                 recentMessages,
                 referencedMessage == null ? null : MarkovUtils.getDisplayNameContent(referencedMessage),
                 content);
-        String firstPassPrompt = systemPrompt == null ? VISION_INSTRUCTION : systemPrompt + "\n" + VISION_INSTRUCTION;
-        GenerativeAiRequest request = new GenerativeAiRequest(promptMessages, firstPassPrompt);
+        GenerativeAiRequest request = new GenerativeAiRequest(promptMessages, systemPrompt);
 
         CompletableFuture<String> replyFuture;
         try {
@@ -816,118 +764,11 @@ public class MarkovListener extends ListenerAdapter {
                         return;
                     }
 
-                    // Marker is internal only: never sent to the channel or logged.
-                    VisionNeed need = parseVisionNeed(safeReply);
-                    if (need != null) {
-                        System.out.println("AI requested vision for image id=" + need.imageId() + " question='" + need.question() + "'");
-                        runVisionLoop(event, channelId, content, recentMessages, systemPrompt, need, typing);
-                        return;
-                    }
-
                     typing.close();
                     event.getChannel().sendMessage(safeReply)
                             .setAllowedMentions(Collections.emptyList())
                             .queue(success -> {
                                 trackAiMessage(channelId, safeReply);
-                                scheduleSecondReply(event, channelId, content);
-                            });
-                });
-    }
-
-    /**
-     * On-demand vision, one round only: download the one image the text model
-     * asked about, ask a vision model its specific question, then let the text
-     * model write the final reply in its own voice. Anything fails -> Markov
-     * fallback, same as any other AI failure. The marker itself is never sent.
-     */
-    private void runVisionLoop(MessageReceivedEvent event, long channelId, String content,
-                               List<String> recentMessages, String systemPrompt, VisionNeed need) {
-        runVisionLoop(event, channelId, content, recentMessages, systemPrompt, need, null);
-    }
-
-    private void runVisionLoop(MessageReceivedEvent event, long channelId, String content,
-                               List<String> recentMessages, String systemPrompt, VisionNeed need,
-                               TypingSession typing) {
-        final TypingSession session = (typing != null) ? typing : new TypingSession(event, scheduler);
-        PendingImage image = pendingImagesById.get(need.imageId());
-        if (image == null) {
-            session.close();
-            logGenerativeAiFailure(channelId, new IllegalStateException("NEED_VISION for unknown image id " + need.imageId()));
-            sendImmediateSeededMarkovReply(event, channelId, content);
-            return;
-        }
-        if (visionResponder instanceof PlaceholderGenerativeAiResponder) {
-            session.close();
-            logGenerativeAiFailure(channelId, new IllegalStateException("No vision responder configured"));
-            sendImmediateSeededMarkovReply(event, channelId, content);
-            return;
-        }
-        System.out.println("Vision loop: downloading image " + image.id() + " (" + image.fileName() + ", " + image.size() + " bytes)...");
-        AtomicReference<String> visionAnswerRef = new AtomicReference<>();
-        session.pulse();
-        CompletableFuture<byte[]> imageFuture;
-        try {
-            imageFuture = downloadImage(image);
-        } catch (Exception e) {
-            imageFuture = CompletableFuture.failedFuture(e);
-        }
-        imageFuture
-                .orTimeout(IMAGE_DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .thenCompose(bytes -> {
-                    String rawType = image.contentType();
-                    String mime = (rawType == null || rawType.isBlank()) ? "image/png" : rawType.toLowerCase(Locale.ROOT).split(";")[0].trim();
-                    if ("image/jpg".equalsIgnoreCase(mime)) {
-                        mime = "image/jpeg";
-                    }
-                    session.pulse();
-                    System.out.println("Vision loop: sending " + bytes.length + " bytes (" + mime + ") to vision responder with prompt='" + need.question() + "'...");
-                    CompletableFuture<String> visionFuture = visionResponder.generateReply(new GenerativeAiRequest(
-                            List.of(need.question()), VISION_SYSTEM_PROMPT,
-                            List.of(new VisionImage(Base64.getEncoder().encodeToString(bytes), mime))));
-                    if (visionFuture == null) {
-                        return CompletableFuture.failedFuture(new IllegalStateException("Vision responder returned null future"));
-                    }
-                    return visionFuture;
-                })
-                .thenCompose(visionAnswer -> {
-                    if (visionAnswer == null || visionAnswer.trim().isEmpty()) {
-                        return CompletableFuture.failedFuture(new IllegalStateException("Vision responder returned empty answer"));
-                    }
-                    visionAnswerRef.set(visionAnswer.trim());
-                    session.pulse();
-                    System.out.println("Vision loop: vision responder answered (" + visionAnswer.trim().length() + " chars). Running final text generation...");
-                    List<String> finalMessages = new ArrayList<>(recentMessages);
-                    finalMessages.add("[vision detail for image " + need.imageId() + "]: " + visionAnswer.trim());
-                    String finalPrompt = (systemPrompt == null ? "" : systemPrompt)
-                            + "\nVision detail is provided above. Answer the newest question now. Do not output NEED_VISION.";
-                    CompletableFuture<String> textFuture = generativeAiResponder.generateReply(new GenerativeAiRequest(finalMessages, finalPrompt));
-                    if (textFuture == null) {
-                        return CompletableFuture.failedFuture(new IllegalStateException("Generative AI responder returned null future"));
-                    }
-                    return textFuture;
-                })
-                .whenComplete((finalReply, error) -> {
-                    session.close();
-                    if (error != null) {
-                        logGenerativeAiFailure(channelId, error);
-                        sendImmediateSeededMarkovReply(event, channelId, content);
-                        return;
-                    }
-                    String safeReply = escapeMassMentions(resolveGuildEmoji(event.getGuild(), sanitizeOutput(MarkovManager.stripBotPrefix(finalReply))));
-                    if (safeReply.trim().isEmpty()) {
-                        logGenerativeAiFailure(channelId, new IllegalStateException("Vision final reply was empty"));
-                        sendImmediateSeededMarkovReply(event, channelId, content);
-                        return;
-                    }
-                    // Second pass still asked for vision: send the vision detail itself, not the marker.
-                    if (parseVisionNeed(safeReply) != null) {
-                        safeReply = visionAnswerRef.get() != null ? visionAnswerRef.get() : safeReply;
-                    }
-                    final String toSend = safeReply;
-                    event.getChannel().sendMessage(toSend)
-                            .setAllowedMentions(Collections.emptyList())
-                            .queue(success -> {
-                                trackAiMessage(channelId, toSend);
                                 scheduleSecondReply(event, channelId, content);
                             });
                 });
@@ -942,8 +783,8 @@ public class MarkovListener extends ListenerAdapter {
         }
         String rawType = image.contentType();
         String normalizedType = (rawType == null || rawType.isBlank()) ? null : rawType.toLowerCase(Locale.ROOT).split(";")[0].trim();
-        if (normalizedType != null && !VISION_MIME_TYPES.contains(normalizedType)) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Image " + image.id() + " type " + image.contentType() + " is not supported for vision"));
+        if (normalizedType != null && !IMAGE_MIME_TYPES.contains(normalizedType)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Image " + image.id() + " type " + image.contentType() + " is not a supported image type"));
         }
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(image.url()))
@@ -1467,7 +1308,6 @@ public class MarkovListener extends ListenerAdapter {
                 Message msg = messages.get(i);
                 String content = MarkovUtils.getDisplayNameContent(msg).trim();
                 List<PendingImage> imgs = imageAttachments(msg);
-                rememberImages(imgs);
                 String formatted = formatMessageContentWithImages(content, imgs);
                 if (!formatted.isEmpty() && !ProfanityFilter.containsProfanity(formatted)) {
                     if (msg.getAuthor().getIdLong() == jda.getSelfUser().getIdLong()) {

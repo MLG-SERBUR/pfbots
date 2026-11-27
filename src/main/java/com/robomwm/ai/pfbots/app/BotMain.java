@@ -121,9 +121,6 @@ public class BotMain {
             GenerativeAiResponder paseoResponder = new PaseoDaemonResponder(
                     List.of("node", "paseo-bridge/paseo-bridge.mjs"),
                     PASEO_PROVIDER, profile.paseoSystemPrompt());
-            // Vision models only, for on-demand NEED_VISION calls in MarkovListener.
-            RoundRobinGenerativeAiResponder visionResponder =
-                    RoundRobinGenerativeAiResponder.visionResponder(aiConfig);
             // Debounced reactions and second-chance replies use the configured provider chain.
             // Image-specific Paseo replies can also choose one existing reaction in that turn.
             GenerativeAiResponder reactionResponder =
@@ -137,7 +134,7 @@ public class BotMain {
             boolean markovAvailable = false;
             for (int attempt = 1; attempt <= maxAttempts; attempt++) {
                 try {
-                    boot = startBot(profile, token, true, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, visionResponder);
+                    boot = startBot(profile, token, true, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder);
                     break;
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
@@ -157,7 +154,7 @@ public class BotMain {
                 // pointless, so this second attempt is not retried on failure.
                 // A failed bot is skipped so the others still come online.
                 try {
-                    boot = startBot(profile, token, false, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder, visionResponder);
+                    boot = startBot(profile, token, false, markovManager, markovConfig, generativeAiResponder, paseoResponder, reactionResponder, secondChanceResponder);
                 } catch (LoginException | RuntimeException e) {
                     System.err.println("[" + profile.displayName() + "] Startup without MESSAGE_CONTENT failed, skipping: " + e);
                     continue;
@@ -201,8 +198,7 @@ public class BotMain {
                                         GenerativeAiResponder generativeAiResponder,
                                         GenerativeAiResponder paseoResponder,
                                         GenerativeAiResponder reactionResponder,
-                                        GenerativeAiResponder secondChanceResponder,
-                                        RoundRobinGenerativeAiResponder visionResponder)
+                                        GenerativeAiResponder secondChanceResponder)
             throws LoginException, InterruptedException {
         boolean isParaoka = isParaoka(profile);
         ListenerAdapter listener;
@@ -223,7 +219,7 @@ public class BotMain {
 
         if (enableMessageContent) {
             markovListener = new MarkovListener(markovManager, markovConfig, null, generativeAiResponder, reactionResponder, secondChanceResponder,
-                    profile.botTag(), profile.reactionPrompt(), profile.key(), visionResponder, paseoResponder);
+                    profile.botTag(), profile.reactionPrompt(), profile.key(), paseoResponder);
         }
 
         StartupProbe probe = new StartupProbe();

@@ -63,7 +63,7 @@ public class PaseoDaemonResponder implements GenerativeAiResponder {
             ## Answering
             Answer only the triggering message, in the bot voice.
             Read the log and cached images only. No edits, commands, or contacting anyone.
-            Return only through the reply schema. No vision marker, tool transcript, or reasoning.
+            Return only through the reply schema. No tool transcript or reasoning.
             ## Reaction
             Set react to the chosen r id, or "" if none.
             You may only choose a listed r candidate that already exists on an event message. Never invent a new reaction.
