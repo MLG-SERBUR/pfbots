@@ -56,6 +56,8 @@ class BotRegistryTest {
                     profile.key() + " paseoSystemPrompt must contain {{BOT_NAME}}");
             assertTrue(profile.paseoSystemPrompt().contains("ai.log"),
                     profile.key() + " paseoSystemPrompt must include the log instructions");
+            assertTrue(profile.systemPrompt().contains("triggering message"),
+                    profile.key() + " systemPrompt must identify the triggering message");
         }
         assertFalse(BotRegistry.MasterOEBot.paseoSystemPrompt().contains("paraokabot"));
         assertFalse(BotRegistry.PARAOKA.paseoSystemPrompt().contains("MasterOEBot"));
